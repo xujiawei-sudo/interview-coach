@@ -1,3 +1,4 @@
+
 import json
 import os
 import time
@@ -7,7 +8,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.agent.tools import add, avg, safe_div, fetch_repo_count
+from pydantic import BaseModel
 
+from app.agent.scoring import score_answer
 app = FastAPI(title="Interview Coach")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 @app.get("/health")
@@ -89,3 +92,17 @@ def generate_question(jd: str):
             yield f"data: [错误] {e}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
+class ScoreRequest(BaseModel):
+    jd: str
+    question: str
+    answer: str
+
+@app.post("/score-answer")
+def score_answer_api(req: ScoreRequest):
+    if not req.answer.strip():
+        raise HTTPException(status_code=400, detail="回答不能为空")
+
+    try:
+        return score_answer(req.jd, req.question, req.answer)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"评分失败：{e}")
