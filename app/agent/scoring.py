@@ -26,6 +26,9 @@ SYSTEM_PROMPT = """你是一名资深技术面试官，正在评估候选人对�
 - 4-6 分：基本正确但不完整
 - 7-8 分：正确且有条理
 - 9-10 分：准确、深入、有实战细节
+如果输入中包含【此前对话】，说明这是多轮追问场景。
+此时评分要针对【本轮候选人回答】对最后一次追问的应答质量，
+不要重新按原始面试题逐条检查完整性，也不要因为回答没覆盖原始题目的其他要求而扣分。
 """
 
 def _extract_json(text):
@@ -42,7 +45,27 @@ def _extract_json(text):
 
     return json.loads(text)
 
-def score_answer(jd, question, answer):
+def score_answer(jd, question, answer, history=None):
+    lines = [
+        f"岗位 JD：{jd}",
+        "",
+        f"原始面试题：{question}",
+    ]
+
+    if history:
+        lines.append("")
+        lines.append("【此前对话】")
+        for item in history:
+            who = "面试官追问" if item.get("role") == "assistant" else "候选人回答"
+            lines.append(f"{who}：{item.get('content', '')}")
+
+    lines.append("")
+    lines.append(f"【本轮候选人回答】{answer}")
+
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": "\n".join(lines)},
+    ]
     r = requests.post(
         "https://api.deepseek.com/chat/completions",
         headers={
@@ -51,13 +74,7 @@ def score_answer(jd, question, answer):
         },
         json={
             "model": "deepseek-chat",
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": f"岗位 JD：{jd}\n\n面试题：{question}\n\n候选人回答：{answer}",
-                },
-            ],
+            "messages": messages,
             "temperature": 0.3,
             "response_format": {"type": "json_object"},
         },

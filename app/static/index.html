@@ -12,12 +12,17 @@
   h2 { font-size:13px; color:var(--muted); font-weight:500; margin:26px 0 10px; }
   input, textarea { width:100%; padding:12px; border-radius:8px; border:1px solid var(--line);
                     background:var(--panel); color:var(--text); font-size:14px; font-family:inherit; }
-  textarea { min-height:120px; resize:vertical; }
+  textarea { min-height:110px; resize:vertical; }
   button { margin-top:10px; padding:10px 22px; border:none; border-radius:8px;
            background:var(--blue); color:#fff; font-size:14px; cursor:pointer; }
   button:disabled { background:#2b3444; cursor:not-allowed; }
   .box { background:var(--panel); border-radius:10px; padding:16px; min-height:56px;
          white-space:pre-wrap; margin-top:10px; }
+  .hidden { display:none; }
+  .round { font-size:12px; color:var(--muted); }
+  .scores { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .chip { font-size:12px; padding:2px 10px; border-radius:12px; background:#232838; color:var(--muted); }
+  .chip.last { background:#1e3a5f; color:#9dc4ff; }
   .total { font-size:40px; font-weight:700; }
   .dim { display:flex; align-items:center; gap:12px; margin:12px 0 2px; }
   .dim-name { width:88px; flex:none; font-size:13px; color:var(--muted); }
@@ -27,6 +32,8 @@
   .comment { font-size:12px; color:var(--muted); margin-left:100px; }
   .label { font-size:13px; color:var(--muted); margin-top:16px; }
   ul { margin:4px 0 0; padding-left:20px; font-size:14px; }
+  .follow { margin-top:16px; padding:12px; border-left:3px solid var(--blue);
+            background:#161b26; border-radius:0 8px 8px 0; font-size:14px; }
 </style>
 </head>
 <body>
@@ -46,11 +53,23 @@
 <h2>4. 评分结果</h2>
 <div id="result" class="box">尚未评分</div>
 
+<div id="followBlock" class="hidden">
+  <h2>5. 回答追问</h2>
+  <textarea id="followAnswer" placeholder="针对上面的追问继续作答"></textarea>
+  <button id="btn-follow">提交追问回答</button>
+</div>
+
 <script>
 const el = (id) => document.getElementById(id);
-const state = { jd: "", question: "" };
 
-// 防止模型输出里的 HTML 被当作代码执行
+const state = {
+  jd: "",
+  question: "",
+  history: [],        // 之前的追问/回答
+  pendingFollow: "",  // 还没被回答的追问
+  scores: [],
+};
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
 ));
@@ -61,7 +80,13 @@ el("btn-gen").onclick = () => {
 
   state.jd = jd;
   state.question = "";
+  state.history = [];
+  state.pendingFollow = "";
+  state.scores = [];
+
   el("question").textContent = "";
+  el("result").textContent = "尚未评分";
+  el("followBlock").classList.add("hidden");
   el("btn-gen").disabled = true;
 
   const es = new EventSource("/generate-question?jd=" + encodeURIComponent(jd));
@@ -72,31 +97,58 @@ el("btn-gen").onclick = () => {
   es.onerror = () => { es.close(); el("btn-gen").disabled = false; };
 };
 
-el("btn-score").onclick = async () => {
+el("btn-score").onclick = () => {
   const answer = el("answer").value.trim();
   if (!state.question) { el("result").textContent = "先生成题目"; return; }
   if (!answer) { el("result").textContent = "先写回答"; return; }
+  submitScore(answer, el("btn-score"));
+};
 
-  el("btn-score").disabled = true;
+el("btn-follow").onclick = () => {
+  const answer = el("followAnswer").value.trim();
+  if (!answer) { el("result").textContent = "先写追问的回答"; return; }
+  submitScore(answer, el("btn-follow"));
+};
+
+async function submitScore(answer, btn) {
+  // 上一轮的追问先入历史，再带上本轮回答
+  if (state.pendingFollow) {
+    state.history.push({ role: "assistant", content: state.pendingFollow });
+  }
+
+  btn.disabled = true;
   el("result").textContent = "评分中...";
 
   try {
     const res = await fetch("/score-answer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jd: state.jd, question: state.question, answer }),
+      body: JSON.stringify({
+        jd: state.jd,
+        question: state.question,
+        answer: answer,
+        history: state.history,
+      }),
     });
+
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || res.status);
     }
-    render(await res.json());
+
+    const data = await res.json();
+
+    state.history.push({ role: "user", content: answer });
+    state.pendingFollow = data.follow_up || "";
+    state.scores.push(data.total);
+
+    render(data);
   } catch (e) {
     el("result").textContent = "评分失败：" + e.message;
   } finally {
-    el("btn-score").disabled = false;
+    btn.disabled = false;
   }
-};
+}
 
 function render(data) {
   const dims = data.dimensions.map((d) => `
@@ -110,16 +162,27 @@ function render(data) {
 
   const list = (arr) => (arr || []).map((x) => `<li>${esc(x)}</li>`).join("");
 
+  const chips = state.scores.map((s, i) => {
+    const cls = i === state.scores.length - 1 ? "chip last" : "chip";
+    return `<span class="${cls}">第${i + 1}轮 ${esc(s)}</span>`;
+  }).join("");
+
   el("result").innerHTML = `
-    <div class="total">${esc(data.total)} <span style="font-size:14px;color:#8b93a7">/ 10</span></div>
+    <div class="round">第 ${state.scores.length} 轮</div>
+    <div class="scores">${chips}</div>
+    <div class="total" style="margin-top:10px">${esc(data.total)}
+      <span style="font-size:14px;color:#8b93a7">/ 10</span></div>
     ${dims}
     <div class="label">亮点</div>
     <ul>${list(data.strengths)}</ul>
     <div class="label">改进建议</div>
     <ul>${list(data.improvements)}</ul>
     <div class="label">追问</div>
-    <div style="font-size:14px">${esc(data.follow_up)}</div>
+    <div class="follow">${esc(data.follow_up)}</div>
   `;
+
+  el("followBlock").classList.remove("hidden");
+  el("followAnswer").value = "";
 }
 </script>
 </body>
