@@ -6,11 +6,17 @@ from fastapi.staticfiles import StaticFiles
 import requests
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
-
+from app.agent.scoring import score_answer, summarize
 from app.agent.tools import add, avg, safe_div, fetch_repo_count
 from pydantic import BaseModel
 
 from app.agent.scoring import score_answer
+from app.agent.store import (build_report, create_session, get_rounds,
+                             get_session, init_db, save_round)
+
+app = FastAPI(title="Interview Coach")
+init_db()
+
 app = FastAPI(title="Interview Coach")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 @app.get("/health")
@@ -96,6 +102,8 @@ class ScoreRequest(BaseModel):
     jd: str
     question: str
     answer: str
+    history: list = []
+    session_id: int | None = None      # ← 新增
 
 @app.post("/score-answer")
 def score_answer_api(req: ScoreRequest):
@@ -103,6 +111,45 @@ def score_answer_api(req: ScoreRequest):
         raise HTTPException(status_code=400, detail="回答不能为空")
 
     try:
-        return score_answer(req.jd, req.question, req.answer)
+        result = score_answer(req.jd, req.question, req.answer, req.history)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"评分失败：{e}")
+
+    # 评分成功后才存，失败不写脏数据
+    if req.session_id is not None:
+        if get_session(req.session_id) is None:
+            raise HTTPException(status_code=404, detail="会话不存在，请先创建会话")
+        round_no = len(get_rounds(req.session_id)) + 1
+        save_round(req.session_id, round_no, req.answer, result)
+
+    return result
+class SessionRequest(BaseModel):
+    jd: str
+    question: str
+
+@app.post("/sessions")
+def create_session_api(req: SessionRequest):
+    if not req.question.strip():
+        raise HTTPException(status_code=400, detail="题目不能为空")
+    return {"session_id": create_session(req.jd, req.question)}
+
+@app.get("/sessions/{session_id}/report")
+def report_api(session_id: int):
+    report = build_report(session_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return report
+@app.post("/sessions/{session_id}/summary")
+def summary_api(session_id: int):
+    report = build_report(session_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    if not report["summary"]:
+        raise HTTPException(status_code=400, detail="还没有评分记录")
+
+    try:
+        text = summarize(report["session"], report["summary"])
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"生成点评失败：{e}")
+
+    return {"ai_summary": text}

@@ -84,3 +84,42 @@ def score_answer(jd, question, answer, history=None):
 
     content = r.json()["choices"][0]["message"]["content"]
     return _extract_json(content)
+SUMMARY_PROMPT = """你是一名技术面试教练。根据下面的面试数据，写一段 100-150 字的中文点评。
+
+要求：
+- 直接给结论，不要复述数据
+- 指出最需要提升的一点，并给一个具体可执行的动作
+- 不要客套话，不要"继续加油"这类空话
+"""
+
+def summarize(session, summary):
+    dims = "；".join(
+        f"{d['name']} 平均 {d['avg']}（各轮 {d['trend']}）"
+        for d in summary["dimensions"]
+    )
+    user_text = f"""岗位：{session['jd']}
+题目：{session['question']}
+轮次：{summary['round_count']}
+平均分：{summary['avg_total']}
+首轮 {summary['first']} → 末轮 {summary['last']}（变化 {summary['delta']}）
+维度表现：{dims}
+最弱维度：{summary['weakest']['name']}（平均 {summary['weakest']['avg']}）"""
+
+    r = requests.post(
+        "https://api.deepseek.com/chat/completions",
+        headers={
+            "Authorization": f"Bearer {os.getenv('DEEPSEEK_API_KEY')}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": "deepseek-chat",
+            "messages": [
+                {"role": "system", "content": SUMMARY_PROMPT},
+                {"role": "user", "content": user_text},
+            ],
+            "temperature": 0.5,
+        },
+        timeout=45,
+    )
+    r.raise_for_status()
+    return r.json()["choices"][0]["message"]["content"].strip()
