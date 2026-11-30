@@ -1,4 +1,4 @@
-
+from fastapi.responses import FileResponse
 import json
 import os
 import time
@@ -16,8 +16,9 @@ from app.agent.store import (build_report, create_session, get_rounds,
 
 app = FastAPI(title="Interview Coach")
 init_db()
-
-app = FastAPI(title="Interview Coach")
+@app.get("/")
+def index():
+    return FileResponse("app/static/index.html")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 @app.get("/health")
 def health():
