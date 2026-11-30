@@ -2,7 +2,7 @@
 
 > 面试模拟 Agent：贴一段岗位 JD，AI 出题、按维度打分、连续追问，最后生成复盘报告。
 
-**在线体验**：https://interview-coach-357480-13-1432626057.sh.run.tcloudbase.com
+**在线体验**：<https://interview-coach-357480-13-1432626057.sh.run.tcloudbase.com>
 
 ![首页](docs/images/home.png)
 
@@ -38,7 +38,7 @@ $env:DEEPSEEK_API_KEY="sk-xxxx"
 uvicorn app.main:app --reload
 ```
 
-打开 http://127.0.0.1:8000/ 使用页面，http://127.0.0.1:8000/docs 查看接口文档。
+打开 <http://127.0.0.1:8000/> 使用页面，<http://127.0.0.1:8000/docs> 查看接口文档。
 
 ## 目录结构
 
@@ -58,14 +58,14 @@ interview-coach/
 
 ## 接口
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/` | 页面 |
-| GET | `/generate-question?jd=` | 流式生成题目（SSE） |
-| POST | `/score-answer` | 单轮 / 多轮评分 |
-| POST | `/sessions` | 创建会话 |
-| GET | `/sessions/{id}/report` | 复盘报告 |
-| POST | `/sessions/{id}/summary` | AI 教练点评 |
+| 方法   | 路径                       | 说明          |
+| ---- | ------------------------ | ----------- |
+| GET  | `/`                      | 页面          |
+| GET  | `/generate-question?jd=` | 流式生成题目（SSE） |
+| POST | `/score-answer`          | 单轮 / 多轮评分   |
+| POST | `/sessions`              | 创建会话        |
+| GET  | `/sessions/{id}/report`  | 复盘报告        |
+| POST | `/sessions/{id}/summary` | AI 教练点评     |
 
 ## 已知限制
 
