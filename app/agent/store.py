@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime
 
 DB_PATH = "data/interview.db"
-
+os.makedirs("data", exist_ok=True)   # 新增：目录不存在就创建，已存在也不报错
 CREATE_SQL = """
 CREATE TABLE IF NOT EXISTS sessions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
